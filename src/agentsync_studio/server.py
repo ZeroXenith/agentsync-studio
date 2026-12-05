@@ -16,7 +16,18 @@ from typing import Any
 from ._version import __version__
 from .adapters import discover_all, serialize_report
 from .diff_engine import build_mcp_matrix, diff_rule_files, summarize_report
-from .models import AgentProfile, ScanReport
+from .editor import (
+    delete_mcp_server,
+    preview_raw_config_save,
+    preview_rule_save,
+    read_agent_config,
+    read_rule_file,
+    save_raw_config,
+    save_rule_file,
+    sync_rule_file,
+    upsert_mcp_server,
+)
+from .models import AgentProfile, MCPServerEntry, ScanReport
 from .presets import list_presets
 from .snapshot import SnapshotManager
 from .sync_engine import (
@@ -134,6 +145,20 @@ class _StudioHandler(BaseHTTPRequestHandler):
 
             if path == "/api/presets":
                 self._send_json(200, {"presets": list_presets()})
+                return
+
+            if path == "/api/config":
+                agent_id = (query.get("agent") or [""])[0]
+                report, _, _ = self.state.scan()
+                agent = self.state.find_agent(report, agent_id)
+                self._send_json(200, read_agent_config(agent))
+                return
+
+            if path == "/api/rules":
+                agent_id = (query.get("agent") or [""])[0]
+                report, _, _ = self.state.scan()
+                agent = self.state.find_agent(report, agent_id)
+                self._send_json(200, read_rule_file(agent))
                 return
 
             if path == "/api/diff/rules":
@@ -259,6 +284,126 @@ class _StudioHandler(BaseHTTPRequestHandler):
                         "scan": self.state.scan_payload(),
                     },
                 )
+                return
+
+            if path == "/api/config/preview":
+                agent_id = str(body.get("agent", ""))
+                content = str(body.get("content", ""))
+                report, _, _ = self.state.scan()
+                agent = self.state.find_agent(report, agent_id)
+                self._send_json(200, preview_raw_config_save(agent, content))
+                return
+
+            if path == "/api/config/save":
+                agent_id = str(body.get("agent", ""))
+                content = str(body.get("content", ""))
+                report, _, _ = self.state.scan()
+                agent = self.state.find_agent(report, agent_id)
+                snap, preview = save_raw_config(agent, content, self.state.snapshot_manager)
+                self._send_json(
+                    200,
+                    {
+                        "snapshot": dataclasses.asdict(snap),
+                        "preview": preview,
+                        "scan": self.state.scan_payload(),
+                    },
+                )
+                return
+
+            if path == "/api/mcp/upsert":
+                agent_id = str(body.get("agent", ""))
+                raw_srv = body.get("server")
+                dry_run = bool(body.get("dry_run", False))
+                if not isinstance(raw_srv, dict):
+                    raise ValueError("Expected 'server' object in request body.")
+                raw_args = raw_srv.get("args") or []
+                raw_env = raw_srv.get("env") or {}
+                entry = MCPServerEntry(
+                    name=str(raw_srv.get("name", "")).strip(),
+                    command=str(raw_srv.get("command", "")).strip(),
+                    args=tuple(str(a) for a in raw_args) if isinstance(raw_args, list) else (),
+                    env={str(k): str(v) for k, v in raw_env.items()}
+                    if isinstance(raw_env, dict)
+                    else {},
+                    url=str(raw_srv["url"]).strip() if raw_srv.get("url") else None,
+                    transport="http" if raw_srv.get("url") else "stdio",
+                )
+                report, _, _ = self.state.scan()
+                agent = self.state.find_agent(report, agent_id)
+                snap, plan = upsert_mcp_server(
+                    agent,
+                    entry,
+                    snapshot_manager=None if dry_run else self.state.snapshot_manager,
+                    dry_run=dry_run,
+                )
+                resp: dict[str, Any] = {"plan": dataclasses.asdict(plan)}
+                if snap is not None:
+                    resp["snapshot"] = dataclasses.asdict(snap)
+                    resp["scan"] = self.state.scan_payload()
+                self._send_json(200, resp)
+                return
+
+            if path == "/api/mcp/delete":
+                agent_id = str(body.get("agent", ""))
+                srv_name = str(body.get("name", ""))
+                dry_run = bool(body.get("dry_run", False))
+                report, _, _ = self.state.scan()
+                agent = self.state.find_agent(report, agent_id)
+                snap, result = delete_mcp_server(
+                    agent,
+                    srv_name,
+                    snapshot_manager=None if dry_run else self.state.snapshot_manager,
+                    dry_run=dry_run,
+                )
+                resp_del: dict[str, Any] = {"result": result}
+                if snap is not None:
+                    resp_del["snapshot"] = dataclasses.asdict(snap)
+                    resp_del["scan"] = self.state.scan_payload()
+                self._send_json(200, resp_del)
+                return
+
+            if path == "/api/rules/preview":
+                agent_id = str(body.get("agent", ""))
+                content = str(body.get("content", ""))
+                report, _, _ = self.state.scan()
+                agent = self.state.find_agent(report, agent_id)
+                self._send_json(200, preview_rule_save(agent, content))
+                return
+
+            if path == "/api/rules/save":
+                agent_id = str(body.get("agent", ""))
+                content = str(body.get("content", ""))
+                report, _, _ = self.state.scan()
+                agent = self.state.find_agent(report, agent_id)
+                snap, preview = save_rule_file(agent, content, self.state.snapshot_manager)
+                self._send_json(
+                    200,
+                    {
+                        "snapshot": dataclasses.asdict(snap),
+                        "preview": preview,
+                        "scan": self.state.scan_payload(),
+                    },
+                )
+                return
+
+            if path == "/api/rules/sync":
+                src_id = str(body.get("source", ""))
+                dst_id = str(body.get("target", ""))
+                dry_run = bool(body.get("dry_run", False))
+                report, _, _ = self.state.scan()
+                src = self.state.find_agent(report, src_id)
+                dst = self.state.find_agent(report, dst_id)
+                snap, preview = sync_rule_file(
+                    src,
+                    dst,
+                    snapshot_manager=None if dry_run else self.state.snapshot_manager,
+                    dry_run=dry_run,
+                )
+                resp_sync: dict[str, Any] = {"preview": preview}
+                if snap is not None:
+                    resp_sync["snapshot"] = dataclasses.asdict(snap)
+                    resp_sync["scan"] = self.state.scan_payload()
+                self._send_json(200, resp_sync)
                 return
 
             if path == "/api/snapshots/rollback":

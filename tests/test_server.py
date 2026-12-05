@@ -104,3 +104,49 @@ def test_static_ui_and_rest_api_lifecycle(studio_http_url: tuple[str, Path]) -> 
         {"snapshot_id": p_apply["snapshot"]["snapshot_id"]},
     )
     assert codex_path.read_text(encoding="utf-8") == before_toml
+
+    raw_cfg = _http_json(f"{base_url}/api/config?agent=codex")
+    assert 'model = "gpt-5"' in raw_cfg["content"]
+
+    cfg_save = _http_json(
+        f"{base_url}/api/config/save",
+        {"agent": "codex", "content": raw_cfg["content"].replace("gpt-5", "gpt-5-mini")},
+    )
+    assert "gpt-5-mini" in codex_path.read_text(encoding="utf-8")
+    _http_json(
+        f"{base_url}/api/snapshots/rollback",
+        {"snapshot_id": cfg_save["snapshot"]["snapshot_id"]},
+    )
+    assert codex_path.read_text(encoding="utf-8") == before_toml
+
+    mcp_up = _http_json(
+        f"{base_url}/api/mcp/upsert",
+        {
+            "agent": "codex",
+            "server": {"name": "my-api", "command": "uvx", "args": ["my-api-mcp"]},
+            "dry_run": False,
+        },
+    )
+    assert "[mcp_servers.my-api]" in codex_path.read_text(encoding="utf-8")
+    _http_json(
+        f"{base_url}/api/mcp/delete",
+        {"agent": "codex", "name": "my-api", "dry_run": False},
+    )
+    assert "[mcp_servers.my-api]" not in codex_path.read_text(encoding="utf-8")
+    _http_json(
+        f"{base_url}/api/snapshots/rollback",
+        {"snapshot_id": mcp_up["snapshot"]["snapshot_id"]},
+    )
+    assert codex_path.read_text(encoding="utf-8") == before_toml
+
+    rule_info = _http_json(f"{base_url}/api/rules?agent=antigravity")
+    assert rule_info["exists"] is True
+    rule_save = _http_json(
+        f"{base_url}/api/rules/save",
+        {"agent": "antigravity", "content": "# Edited Gemini\n- Fast tests.\n"},
+    )
+    assert rule_save["preview"]["changed"] is True
+    _http_json(
+        f"{base_url}/api/snapshots/rollback",
+        {"snapshot_id": rule_save["snapshot"]["snapshot_id"]},
+    )
