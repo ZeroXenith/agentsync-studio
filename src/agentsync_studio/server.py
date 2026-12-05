@@ -1,0 +1,281 @@
+"""Embedded HTTP REST API and static asset server for AgentSync Studio."""
+
+from __future__ import annotations
+
+import dataclasses
+import json
+import threading
+import urllib.parse
+import webbrowser
+from functools import partial
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from importlib import resources
+from pathlib import Path
+from typing import Any
+
+from ._version import __version__
+from .adapters import discover_all, serialize_report
+from .diff_engine import build_mcp_matrix, diff_rule_files, summarize_report
+from .models import AgentProfile, ScanReport
+from .snapshot import SnapshotManager
+from .sync_engine import apply_mcp_sync, export_bundle, plan_mcp_sync
+
+_CONTENT_TYPES = {
+    ".html": "text/html; charset=utf-8",
+    ".css": "text/css; charset=utf-8",
+    ".js": "application/javascript; charset=utf-8",
+    ".json": "application/json; charset=utf-8",
+}
+
+
+class StudioState:
+    """Thread-safe configuration and discovery state backing the HTTP server."""
+
+    def __init__(
+        self,
+        home_dir: Path,
+        workspace_dir: Path | None,
+        snapshot_dir: Path,
+        demo_mode: bool = False,
+    ) -> None:
+        self.home_dir = home_dir
+        self.workspace_dir = workspace_dir
+        self.snapshot_manager = SnapshotManager(snapshot_dir)
+        self.demo_mode = demo_mode
+        self._lock = threading.Lock()
+
+    def scan(self) -> tuple[ScanReport, list[dict[str, Any]], dict[str, int]]:
+        with self._lock:
+            report = discover_all(
+                home_dir=self.home_dir,
+                workspace_dir=self.workspace_dir,
+                demo_mode=self.demo_mode,
+            )
+            matrix = build_mcp_matrix(report.agents)
+            summary = summarize_report(report, matrix)
+            summary["snapshots"] = len(self.snapshot_manager.list_snapshots())
+            return report, [dataclasses.asdict(r) for r in matrix], summary
+
+    def find_agent(self, report: ScanReport, agent_id: str) -> AgentProfile:
+        for agent in report.agents:
+            if agent.id == agent_id:
+                return agent
+        raise ValueError(f"Unknown agent id '{agent_id}'.")
+
+
+def _load_static_asset(filename: str) -> tuple[bytes, str] | None:
+    clean = filename.lstrip("/") or "index.html"
+    if ".." in clean or "/" in clean:
+        return None
+    package_root = resources.files("agentsync_studio").joinpath("static", clean)
+    if not package_root.is_file():
+        return None
+    ext = Path(clean).suffix.lower()
+    mime = _CONTENT_TYPES.get(ext, "application/octet-stream")
+    return package_root.read_bytes(), mime
+
+
+class _StudioHandler(BaseHTTPRequestHandler):
+    def __init__(self, *args: Any, state: StudioState, **kwargs: Any) -> None:
+        self.state = state
+        super().__init__(*args, **kwargs)
+
+    def log_message(self, format: str, *args: object) -> None:
+        return
+
+    def _send_bytes(self, status: int, body: bytes, content_type: str) -> None:
+        self.send_response(status)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _send_json(self, status: int, payload: Any) -> None:
+        raw = json.dumps(payload, indent=2, ensure_ascii=False).encode("utf-8")
+        self._send_bytes(status, raw, "application/json; charset=utf-8")
+
+    def _read_json_body(self) -> dict[str, Any]:
+        length = int(self.headers.get("Content-Length", "0"))
+        raw = self.rfile.read(length).decode("utf-8") if length > 0 else "{}"
+        parsed = json.loads(raw)
+        if not isinstance(parsed, dict):
+            raise ValueError("Expected JSON object body.")
+        return parsed
+
+    def do_GET(self) -> None:
+        parsed = urllib.parse.urlparse(self.path)
+        path = parsed.path
+        query = urllib.parse.parse_qs(parsed.query)
+
+        try:
+            if path == "/api/health":
+                self._send_json(200, {"status": "ok", "version": __version__})
+                return
+
+            if path == "/api/scan":
+                report, matrix, summary = self.state.scan()
+                payload = serialize_report(report, redact=True)
+                payload["matrix"] = matrix
+                payload["summary"] = summary
+                payload["version"] = __version__
+                self._send_json(200, payload)
+                return
+
+            if path == "/api/diff/rules":
+                left_id = (query.get("left") or ["claude-code"])[0]
+                right_id = (query.get("right") or ["codex"])[0]
+                report, _, _ = self.state.scan()
+                left = self.state.find_agent(report, left_id)
+                right = self.state.find_agent(report, right_id)
+                if not left.rule_files or not right.rule_files:
+                    raise ValueError("Selected agents do not define rule files.")
+                diff = diff_rule_files(
+                    left.rule_files[0].path,
+                    right.rule_files[0].path,
+                    left_label=left.display_name,
+                    right_label=right.display_name,
+                )
+                self._send_json(200, diff)
+                return
+
+            if path == "/api/snapshots":
+                snaps = self.state.snapshot_manager.list_snapshots()
+                self._send_json(200, {"snapshots": [dataclasses.asdict(s) for s in snaps]})
+                return
+
+            if path == "/api/export":
+                fmt = (query.get("format") or ["json"])[0]
+                report = discover_all(
+                    home_dir=self.state.home_dir,
+                    workspace_dir=self.state.workspace_dir,
+                    demo_mode=self.state.demo_mode,
+                )
+                matrix = build_mcp_matrix(report.agents)
+                text = export_bundle(report, matrix, fmt=fmt)
+                self._send_json(200, {"format": fmt, "content": text})
+                return
+
+            asset_name = "index.html" if path == "/" else path.lstrip("/")
+            loaded = _load_static_asset(asset_name)
+            if loaded is not None:
+                body, mime = loaded
+                self._send_bytes(200, body, mime)
+                return
+
+            self._send_json(404, {"error": f"Not found: {path}"})
+        except (ValueError, FileNotFoundError, json.JSONDecodeError) as exc:
+            self._send_json(400, {"error": str(exc)})
+
+    def do_POST(self) -> None:
+        path = urllib.parse.urlparse(self.path).path
+        try:
+            body = self._read_json_body()
+            if path == "/api/sync/preview":
+                source_id = str(body.get("source", ""))
+                target_id = str(body.get("target", ""))
+                servers = body.get("servers")
+                report, _, _ = self.state.scan()
+                src = self.state.find_agent(report, source_id)
+                dst = self.state.find_agent(report, target_id)
+                plan = plan_mcp_sync(src, dst, server_names=servers)
+                self._send_json(200, dataclasses.asdict(plan))
+                return
+
+            if path == "/api/sync/apply":
+                source_id = str(body.get("source", ""))
+                target_id = str(body.get("target", ""))
+                servers = body.get("servers")
+                report, _, _ = self.state.scan()
+                src = self.state.find_agent(report, source_id)
+                dst = self.state.find_agent(report, target_id)
+                snap, plan = apply_mcp_sync(
+                    src,
+                    dst,
+                    self.state.snapshot_manager,
+                    server_names=servers,
+                )
+                new_report, matrix, summary = self.state.scan()
+                scan_payload = serialize_report(new_report, redact=True)
+                scan_payload["matrix"] = matrix
+                scan_payload["summary"] = summary
+                self._send_json(
+                    200,
+                    {
+                        "snapshot": dataclasses.asdict(snap),
+                        "plan": dataclasses.asdict(plan),
+                        "scan": scan_payload,
+                    },
+                )
+                return
+
+            if path == "/api/snapshots/rollback":
+                snap_id = str(body.get("snapshot_id", ""))
+                restored = self.state.snapshot_manager.rollback(snap_id)
+                new_report, matrix, summary = self.state.scan()
+                scan_payload = serialize_report(new_report, redact=True)
+                scan_payload["matrix"] = matrix
+                scan_payload["summary"] = summary
+                self._send_json(
+                    200,
+                    {
+                        "snapshot_id": snap_id,
+                        "restored": restored,
+                        "scan": scan_payload,
+                    },
+                )
+                return
+
+            self._send_json(404, {"error": f"Unknown endpoint: {path}"})
+        except (ValueError, FileNotFoundError, json.JSONDecodeError) as exc:
+            self._send_json(400, {"error": str(exc)})
+
+
+def create_http_server(
+    host: str,
+    port: int,
+    home_dir: Path,
+    workspace_dir: Path | None,
+    snapshot_dir: Path,
+    demo_mode: bool = False,
+) -> ThreadingHTTPServer:
+    """Instantiate an ephemeral or fixed-port ``ThreadingHTTPServer`` for AgentSync Studio."""
+    state = StudioState(
+        home_dir=home_dir,
+        workspace_dir=workspace_dir,
+        snapshot_dir=snapshot_dir,
+        demo_mode=demo_mode,
+    )
+    handler = partial(_StudioHandler, state=state)
+    return ThreadingHTTPServer((host, port), handler)
+
+
+def serve_ui(
+    host: str,
+    port: int,
+    home_dir: Path,
+    workspace_dir: Path | None,
+    snapshot_dir: Path,
+    demo_mode: bool = False,
+    open_browser: bool = True,
+) -> None:
+    """Start the local AgentSync Studio HTTP server and block until interrupted."""
+    server = create_http_server(
+        host=host,
+        port=port,
+        home_dir=home_dir,
+        workspace_dir=workspace_dir,
+        snapshot_dir=snapshot_dir,
+        demo_mode=demo_mode,
+    )
+    actual_host, actual_port = server.server_address
+    url = f"http://{actual_host}:{actual_port}"
+    print(f"AgentSync Studio v{__version__} listening at {url} (demo={demo_mode})")
+    if open_browser:
+        webbrowser.open(url)
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        print("\nShutting down AgentSync Studio.")
+    finally:
+        server.server_close()

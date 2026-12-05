@@ -1,0 +1,86 @@
+"""Integration tests for AgentSync Studio HTTP REST API and static UI delivery."""
+
+from __future__ import annotations
+
+import json
+import threading
+import urllib.request
+from collections.abc import Iterator
+from pathlib import Path
+
+import pytest
+
+from agentsync_studio.demo import create_demo_workspace
+from agentsync_studio.server import create_http_server
+
+
+@pytest.fixture()
+def studio_http_url(tmp_path: Path) -> Iterator[tuple[str, Path]]:
+    home, ws = create_demo_workspace(tmp_path)
+    snap_dir = tmp_path / "snaps"
+    srv = create_http_server(
+        host="127.0.0.1",
+        port=0,
+        home_dir=home,
+        workspace_dir=ws,
+        snapshot_dir=snap_dir,
+        demo_mode=True,
+    )
+    thread = threading.Thread(target=srv.serve_forever, daemon=True)
+    thread.start()
+    host, port = srv.server_address
+    try:
+        yield f"http://{host}:{port}", home
+    finally:
+        srv.shutdown()
+        srv.server_close()
+
+
+def _http_json(url: str, payload: dict[str, object] | None = None) -> dict[str, object]:
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    data = json.dumps(payload).encode("utf-8") if payload is not None else None
+    headers = {"Content-Type": "application/json"} if data is not None else {}
+    req = urllib.request.Request(url, data=data, headers=headers, method="POST" if data else "GET")
+    with opener.open(req, timeout=5.0) as resp:
+        return json.loads(resp.read().decode("utf-8"))
+
+
+def test_static_ui_and_rest_api_lifecycle(studio_http_url: tuple[str, Path]) -> None:
+    base_url, home = studio_http_url
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    with opener.open(f"{base_url}/", timeout=5.0) as resp:
+        html = resp.read().decode("utf-8")
+        assert resp.status == 200
+        assert "AgentSync Studio" in html
+
+    scan = _http_json(f"{base_url}/api/scan")
+    assert scan["demo_mode"] is True
+    assert scan["summary"]["installed_agents"] == 5
+
+    diff = _http_json(f"{base_url}/api/diff/rules?left=claude-code&right=codex")
+    assert diff["added"] > 0
+
+    preview = _http_json(
+        f"{base_url}/api/sync/preview",
+        {"source": "claude-code", "target": "codex", "servers": ["playwright"]},
+    )
+    assert preview["to_add"] == ["playwright"]
+
+    codex_path = home / ".codex" / "config.toml"
+    before_toml = codex_path.read_text(encoding="utf-8")
+
+    applied = _http_json(
+        f"{base_url}/api/sync/apply",
+        {"source": "claude-code", "target": "codex", "servers": ["playwright"]},
+    )
+    snap_id = applied["snapshot"]["snapshot_id"]
+    assert "[mcp_servers.playwright]" in codex_path.read_text(encoding="utf-8")
+
+    snaps = _http_json(f"{base_url}/api/snapshots")
+    assert len(snaps["snapshots"]) == 1
+
+    _http_json(f"{base_url}/api/snapshots/rollback", {"snapshot_id": snap_id})
+    assert codex_path.read_text(encoding="utf-8") == before_toml
+
+    exported = _http_json(f"{base_url}/api/export?format=markdown")
+    assert "# AgentSync Studio Export" in exported["content"]

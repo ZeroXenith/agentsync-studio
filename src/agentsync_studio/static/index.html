@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AgentSync Studio — Cross-Agent MCP &amp; Rules Hub</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-mark">AS</div>
+        <div>
+          <div class="brand-title">
+            AgentSync Studio
+            <span id="mode-pill" class="pill pill-demo">LOADING</span>
+          </div>
+          <div id="env-subtitle" class="brand-sub">Inspect, diff, safely sync &amp; rollback AI agent configs</div>
+        </div>
+      </div>
+      <div class="topbar-actions">
+        <button id="btn-export-md" class="btn btn-ghost">Export Markdown</button>
+        <button id="btn-refresh" class="btn btn-primary">Refresh Scan</button>
+      </div>
+    </header>
+
+    <section class="kpi-grid">
+      <article class="kpi-card">
+        <div class="kpi-label">Detected Agents</div>
+        <div id="kpi-agents" class="kpi-value">-</div>
+        <div class="kpi-hint">Claude Code · Codex · Cursor · Antigravity · Windsurf</div>
+      </article>
+      <article class="kpi-card">
+        <div class="kpi-label">Unique MCP Servers</div>
+        <div id="kpi-mcps" class="kpi-value">-</div>
+        <div class="kpi-hint">Normalized stdio &amp; HTTP transports</div>
+      </article>
+      <article class="kpi-card">
+        <div class="kpi-label">Config Drifts</div>
+        <div id="kpi-drifts" class="kpi-value kpi-amber">-</div>
+        <div class="kpi-hint">Cross-agent argument or env mismatches</div>
+      </article>
+      <article class="kpi-card">
+        <div class="kpi-label">Rollback Snapshots</div>
+        <div id="kpi-snapshots" class="kpi-value kpi-emerald">-</div>
+        <div class="kpi-hint">Auto-saved before any write operation</div>
+      </article>
+    </section>
+
+    <nav class="tabs" role="tablist">
+      <button class="tab active" data-tab="matrix">MCP Matrix</button>
+      <button class="tab" data-tab="agents">Detected Agents</button>
+      <button class="tab" data-tab="diff">Rules Diff</button>
+      <button class="tab" data-tab="sync">Safe Sync</button>
+      <button class="tab" data-tab="snapshots">Snapshots &amp; Export</button>
+    </nav>
+
+    <main>
+      <section id="tab-matrix" class="panel active">
+        <div class="panel-header">
+          <div>
+            <h2>Cross-Agent MCP Alignment Matrix</h2>
+            <p class="muted">Compare installed MCP servers, canonical commands, and configuration drift at a glance.</p>
+          </div>
+          <div class="toolbar">
+            <input id="matrix-search" type="search" class="input" placeholder="Filter MCP servers..." />
+            <button id="btn-quick-sync" class="btn btn-accent">Sync Selected in Studio →</button>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table id="matrix-table" class="matrix-table">
+            <thead></thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </section>
+
+      <section id="tab-agents" class="panel">
+        <div class="panel-header">
+          <div>
+            <h2>Discovered AI Coding Agents</h2>
+            <p class="muted">Read-only inspection with automatic secret masking for API keys and tokens.</p>
+          </div>
+        </div>
+        <div id="agents-grid" class="agents-grid"></div>
+      </section>
+
+      <section id="tab-diff" class="panel">
+        <div class="panel-header">
+          <div>
+            <h2>Global Rules &amp; Instructions Diff</h2>
+            <p class="muted">Inspect divergence between CLAUDE.md, AGENTS.md, and GEMINI.md.</p>
+          </div>
+          <div class="toolbar">
+            <select id="diff-left" class="select"></select>
+            <span class="muted">vs</span>
+            <select id="diff-right" class="select"></select>
+            <button id="btn-run-diff" class="btn btn-primary">Compare Rules</button>
+          </div>
+        </div>
+        <div id="diff-meta" class="diff-meta"></div>
+        <pre id="diff-output" class="code-box diff-box"></pre>
+      </section>
+
+      <section id="tab-sync" class="panel">
+        <div class="panel-header">
+          <div>
+            <h2>Safe MCP Sync (Dry-Run First)</h2>
+            <p class="muted">Always preview the redacted unified diff before writing. Every apply creates an automatic snapshot.</p>
+          </div>
+        </div>
+        <div class="sync-controls">
+          <label class="field">
+            <span>Source Agent</span>
+            <select id="sync-source" class="select"></select>
+          </label>
+          <label class="field">
+            <span>Target Agent</span>
+            <select id="sync-target" class="select"></select>
+          </label>
+          <div class="sync-actions">
+            <button id="btn-preview-sync" class="btn btn-ghost">Preview Dry-Run Diff</button>
+            <button id="btn-apply-sync" class="btn btn-primary">Create Snapshot &amp; Apply</button>
+          </div>
+        </div>
+        <div class="server-picker">
+          <div class="picker-title">Servers to Sync from Source:</div>
+          <div id="sync-server-checks" class="checks-wrap"></div>
+        </div>
+        <div id="sync-summary" class="diff-meta"></div>
+        <pre id="sync-diff-output" class="code-box diff-box"></pre>
+      </section>
+
+      <section id="tab-snapshots" class="panel">
+        <div class="two-col">
+          <div>
+            <div class="panel-header">
+              <div>
+                <h2>Snapshot Timeline</h2>
+                <p class="muted">Instant 1-click rollback to any pre-sync file state.</p>
+              </div>
+            </div>
+            <div id="snapshots-list" class="snapshots-list"></div>
+          </div>
+          <div>
+            <div class="panel-header">
+              <div>
+                <h2>Sanitized Bundle Export</h2>
+                <p class="muted">Safe to share in docs or GitHub issues (all secrets masked).</p>
+              </div>
+              <div class="toolbar">
+                <button id="btn-view-json" class="btn btn-ghost">JSON</button>
+                <button id="btn-view-md" class="btn btn-ghost">Markdown</button>
+              </div>
+            </div>
+            <pre id="export-output" class="code-box"></pre>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <div id="toast" class="toast hidden"></div>
+  </div>
+  <script src="/app.js"></script>
+</body>
+</html>
