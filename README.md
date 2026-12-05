@@ -57,7 +57,9 @@ agentsync ui
 
 ## Key Capabilities
 
-- **Cross-Agent MCP Matrix**: Automatically computes canonical signatures and highlights `SYNCED`, `DRIFT`, and `MISSING` servers across JSON and TOML agents.
+- **Cross-Agent MCP Matrix**: Automatically computes canonical signatures and highlights `SYNCED`, `DRIFT`, and `MISSING` servers across JSON and TOML agents, with 1-click row sync into the Studio dry-run view.
+- **Quick Install MCP Presets**: Curated presets (`filesystem`, `github`, `grok-mcp`, `playwright`, `fetch`, `postgres`) ready to preview and install into any target agent (JSON or Codex TOML) with automatic backup snapshots.
+- **Built-in EN / 中文 Switcher & Clean Drawers**: Bilingual Web UI with `translate="no"` protection on technical identifiers and collapsible `env` drawers so long path variables never overflow cards.
 - **Side-by-Side Rules Diff**: Unified diff viewer comparing `CLAUDE.md`, `AGENTS.md`, and `GEMINI.md` with `+`/`-` line counts.
 - **Dry-Run First + Auto-Snapshot Sync**: Previews a secret-redacted unified diff before changing anything; writing changes (`--apply` or UI button) saves an exact byte-level backup under `~/.agentsync/snapshots/` for 1-click rollback.
 - **Secret Redaction Everywhere**: Masks API keys, tokens, and credentials (`KEY`, `TOKEN`, `SECRET`, `PASSWORD`, `AUTH`) across UI cards, diff previews, CLI output, and Markdown/JSON exports.

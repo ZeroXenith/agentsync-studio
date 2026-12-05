@@ -10,62 +10,89 @@
   <div class="app-shell">
     <header class="topbar">
       <div class="brand">
-        <div class="brand-mark">AS</div>
+        <div class="brand-mark" translate="no">AS</div>
         <div>
-          <div class="brand-title">
-            AgentSync Studio
-            <span id="mode-pill" class="pill pill-demo">LOADING</span>
+          <div class="brand-title" translate="no">
+            <span>AgentSync Studio</span>
+            <span id="mode-pill" class="pill pill-demo" translate="no">LOADING</span>
           </div>
-          <div id="env-subtitle" class="brand-sub">Inspect, diff, safely sync &amp; rollback AI agent configs</div>
+          <div id="env-subtitle" class="brand-sub" data-i18n="subtitle">Inspect, diff, safely sync &amp; rollback AI agent configs</div>
         </div>
       </div>
       <div class="topbar-actions">
-        <button id="btn-export-md" class="btn btn-ghost">Export Markdown</button>
-        <button id="btn-refresh" class="btn btn-primary">Refresh Scan</button>
+        <button id="btn-lang" class="btn btn-ghost" translate="no">中文</button>
+        <button id="btn-export-md" class="btn btn-ghost" data-i18n="export_md">Export Markdown</button>
+        <button id="btn-refresh" class="btn btn-primary" data-i18n="refresh">Refresh Scan</button>
       </div>
     </header>
 
     <section class="kpi-grid">
       <article class="kpi-card">
-        <div class="kpi-label">Detected Agents</div>
+        <div class="kpi-label" data-i18n="kpi_agents_label">Detected Agents</div>
         <div id="kpi-agents" class="kpi-value">-</div>
-        <div class="kpi-hint">Claude Code · Codex · Cursor · Antigravity · Windsurf</div>
+        <div class="kpi-hint" translate="no">Claude Code · Codex · Cursor · Antigravity · Windsurf</div>
       </article>
       <article class="kpi-card">
-        <div class="kpi-label">Unique MCP Servers</div>
+        <div class="kpi-label" data-i18n="kpi_mcps_label">Unique MCP Servers</div>
         <div id="kpi-mcps" class="kpi-value">-</div>
-        <div class="kpi-hint">Normalized stdio &amp; HTTP transports</div>
+        <div class="kpi-hint" data-i18n="kpi_mcps_hint">Normalized stdio &amp; HTTP transports</div>
       </article>
       <article class="kpi-card">
-        <div class="kpi-label">Config Drifts</div>
+        <div class="kpi-label" data-i18n="kpi_drifts_label">Config Drifts</div>
         <div id="kpi-drifts" class="kpi-value kpi-amber">-</div>
-        <div class="kpi-hint">Cross-agent argument or env mismatches</div>
+        <div class="kpi-hint" data-i18n="kpi_drifts_hint">Cross-agent argument or env mismatches</div>
       </article>
       <article class="kpi-card">
-        <div class="kpi-label">Rollback Snapshots</div>
+        <div class="kpi-label" data-i18n="kpi_snaps_label">Rollback Snapshots</div>
         <div id="kpi-snapshots" class="kpi-value kpi-emerald">-</div>
-        <div class="kpi-hint">Auto-saved before any write operation</div>
+        <div class="kpi-hint" data-i18n="kpi_snaps_hint">Auto-saved before any write operation</div>
       </article>
     </section>
 
+    <section class="guide-strip">
+      <button class="guide-step" data-jump="agents">
+        <span class="step-num">1</span>
+        <span class="step-copy">
+          <strong data-i18n="step1_title">Inspect Installed Agents</strong>
+          <small data-i18n="step1_desc">Check MCPs, rules &amp; masked secrets</small>
+        </span>
+      </button>
+      <button class="guide-step" data-jump="presets">
+        <span class="step-num">2</span>
+        <span class="step-copy">
+          <strong data-i18n="step2_title">Quick Install MCP Preset</strong>
+          <small data-i18n="step2_desc">Add Grok, GitHub, Playwright in 1 click</small>
+        </span>
+      </button>
+      <button class="guide-step" data-jump="sync">
+        <span class="step-num">3</span>
+        <span class="step-copy">
+          <strong data-i18n="step3_title">Dry-Run Sync &amp; Rollback</strong>
+          <small data-i18n="step3_desc">Preview JSON/TOML diff + auto backup</small>
+        </span>
+      </button>
+    </section>
+
     <nav class="tabs" role="tablist">
-      <button class="tab active" data-tab="matrix">MCP Matrix</button>
-      <button class="tab" data-tab="agents">Detected Agents</button>
-      <button class="tab" data-tab="diff">Rules Diff</button>
-      <button class="tab" data-tab="sync">Safe Sync</button>
-      <button class="tab" data-tab="snapshots">Snapshots &amp; Export</button>
+      <button class="tab active" data-tab="matrix" data-i18n="tab_matrix">MCP Matrix</button>
+      <button class="tab" data-tab="agents" data-i18n="tab_agents">Detected Agents</button>
+      <button class="tab" data-tab="presets" data-i18n="tab_presets">Quick Install MCP</button>
+      <button class="tab" data-tab="diff" data-i18n="tab_diff">Rules Diff</button>
+      <button class="tab" data-tab="sync" data-i18n="tab_sync">Safe Sync</button>
+      <button class="tab" data-tab="snapshots" data-i18n="tab_snaps">Snapshots &amp; Export</button>
     </nav>
 
     <main>
       <section id="tab-matrix" class="panel active">
         <div class="panel-header">
           <div>
-            <h2>Cross-Agent MCP Alignment Matrix</h2>
-            <p class="muted">Compare installed MCP servers, canonical commands, and configuration drift at a glance.</p>
+            <h2 data-i18n="matrix_title">Cross-Agent MCP Alignment Matrix</h2>
+            <p class="muted" data-i18n="matrix_desc">Compare MCP servers across installed agents. Click any Sync action to align drift or missing entries.</p>
           </div>
           <div class="toolbar">
-            <input id="matrix-search" type="search" class="input" placeholder="Filter MCP servers..." />
-            <button id="btn-quick-sync" class="btn btn-accent">Sync Selected in Studio →</button>
+            <input id="matrix-search" type="search" class="input" data-i18n-placeholder="search_placeholder" placeholder="Filter MCP servers..." />
+            <button id="btn-quick-install-jump" class="btn btn-ghost" data-i18n="add_preset_btn">+ Quick Install MCP</button>
+            <button id="btn-quick-sync" class="btn btn-accent" data-i18n="open_sync_btn">Sync in Studio →</button>
           </div>
         </div>
         <div class="table-wrap">
@@ -79,57 +106,81 @@
       <section id="tab-agents" class="panel">
         <div class="panel-header">
           <div>
-            <h2>Discovered AI Coding Agents</h2>
-            <p class="muted">Read-only inspection with automatic secret masking for API keys and tokens.</p>
+            <h2 data-i18n="agents_title">Discovered AI Coding Agents</h2>
+            <p class="muted" data-i18n="agents_desc">Installed agents are shown first with collapsed env drawers and masked tokens.</p>
           </div>
         </div>
         <div id="agents-grid" class="agents-grid"></div>
+        <div id="uninstalled-wrap" class="uninstalled-wrap hidden">
+          <h3 class="sub-heading" data-i18n="uninstalled_heading">Not Detected Locally</h3>
+          <div id="uninstalled-grid" class="uninstalled-grid"></div>
+        </div>
+      </section>
+
+      <section id="tab-presets" class="panel">
+        <div class="panel-header">
+          <div>
+            <h2 data-i18n="presets_title">Quick Install Curated MCP Presets</h2>
+            <p class="muted" data-i18n="presets_desc">Pick any target agent (JSON or Codex TOML), preview the diff safely, then install with automatic snapshot backup.</p>
+          </div>
+          <div class="toolbar">
+            <label class="inline-field">
+              <span data-i18n="target_agent_label">Target Agent:</span>
+              <select id="preset-target" class="select"></select>
+            </label>
+          </div>
+        </div>
+        <div id="presets-grid" class="presets-grid"></div>
+        <div id="preset-preview-box" class="preset-preview hidden">
+          <div class="diff-meta" id="preset-preview-meta"></div>
+          <pre id="preset-preview-diff" class="code-box diff-box" translate="no"></pre>
+        </div>
       </section>
 
       <section id="tab-diff" class="panel">
         <div class="panel-header">
           <div>
-            <h2>Global Rules &amp; Instructions Diff</h2>
-            <p class="muted">Inspect divergence between CLAUDE.md, AGENTS.md, and GEMINI.md.</p>
+            <h2 data-i18n="diff_title">Global Rules &amp; Instructions Diff</h2>
+            <p class="muted" data-i18n="diff_desc">Inspect divergence between CLAUDE.md, AGENTS.md, and GEMINI.md.</p>
           </div>
           <div class="toolbar">
             <select id="diff-left" class="select"></select>
             <span class="muted">vs</span>
             <select id="diff-right" class="select"></select>
-            <button id="btn-run-diff" class="btn btn-primary">Compare Rules</button>
+            <button id="btn-run-diff" class="btn btn-primary" data-i18n="compare_rules">Compare Rules</button>
           </div>
         </div>
         <div id="diff-meta" class="diff-meta"></div>
-        <pre id="diff-output" class="code-box diff-box"></pre>
+        <pre id="diff-output" class="code-box diff-box" translate="no"></pre>
       </section>
 
       <section id="tab-sync" class="panel">
         <div class="panel-header">
           <div>
-            <h2>Safe MCP Sync (Dry-Run First)</h2>
-            <p class="muted">Always preview the redacted unified diff before writing. Every apply creates an automatic snapshot.</p>
+            <h2 data-i18n="sync_title">Safe MCP Sync (Dry-Run First)</h2>
+            <p class="muted" data-i18n="sync_desc">Always preview the redacted unified diff before writing. Every apply creates an automatic snapshot.</p>
           </div>
         </div>
         <div class="sync-controls">
           <label class="field">
-            <span>Source Agent</span>
+            <span data-i18n="source_agent">Source Agent</span>
             <select id="sync-source" class="select"></select>
           </label>
           <label class="field">
-            <span>Target Agent</span>
+            <span data-i18n="target_agent">Target Agent</span>
             <select id="sync-target" class="select"></select>
           </label>
           <div class="sync-actions">
-            <button id="btn-preview-sync" class="btn btn-ghost">Preview Dry-Run Diff</button>
-            <button id="btn-apply-sync" class="btn btn-primary">Create Snapshot &amp; Apply</button>
+            <button id="btn-preview-sync" class="btn btn-ghost" data-i18n="preview_diff">Preview Dry-Run Diff</button>
+            <button id="btn-apply-sync" class="btn btn-primary" data-i18n="apply_sync">Create Snapshot &amp; Apply</button>
           </div>
         </div>
         <div class="server-picker">
-          <div class="picker-title">Servers to Sync from Source:</div>
+          <div class="picker-title" data-i18n="servers_to_sync">Servers to Sync from Source:</div>
           <div id="sync-server-checks" class="checks-wrap"></div>
         </div>
         <div id="sync-summary" class="diff-meta"></div>
-        <pre id="sync-diff-output" class="code-box diff-box"></pre>
+        <pre id="sync-diff-output" class="code-box diff-box" translate="no"></pre>
       </section>
 
       <section id="tab-snapshots" class="panel">
@@ -137,8 +188,8 @@
           <div>
             <div class="panel-header">
               <div>
-                <h2>Snapshot Timeline</h2>
-                <p class="muted">Instant 1-click rollback to any pre-sync file state.</p>
+                <h2 data-i18n="snaps_title">Snapshot Timeline</h2>
+                <p class="muted" data-i18n="snaps_desc">Instant 1-click rollback to any pre-sync file state.</p>
               </div>
             </div>
             <div id="snapshots-list" class="snapshots-list"></div>
@@ -146,15 +197,15 @@
           <div>
             <div class="panel-header">
               <div>
-                <h2>Sanitized Bundle Export</h2>
-                <p class="muted">Safe to share in docs or GitHub issues (all secrets masked).</p>
+                <h2 data-i18n="export_title">Sanitized Bundle Export</h2>
+                <p class="muted" data-i18n="export_desc">Safe to share in docs or GitHub issues (all secrets masked).</p>
               </div>
               <div class="toolbar">
-                <button id="btn-view-json" class="btn btn-ghost">JSON</button>
-                <button id="btn-view-md" class="btn btn-ghost">Markdown</button>
+                <button id="btn-view-json" class="btn btn-ghost" translate="no">JSON</button>
+                <button id="btn-view-md" class="btn btn-ghost" translate="no">Markdown</button>
               </div>
             </div>
-            <pre id="export-output" class="code-box"></pre>
+            <pre id="export-output" class="code-box" translate="no"></pre>
           </div>
         </div>
       </section>
