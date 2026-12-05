@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "agentsync-studio"
-version = "0.2.0"
+version = "0.3.0"
 description = "Local-first Web UI & CLI hub to inspect, diff, safely sync, and rollback MCP servers, rules, and skills across AI coding agents."
 readme = "README.md"
 requires-python = ">=3.11"

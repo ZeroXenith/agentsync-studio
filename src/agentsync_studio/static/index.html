@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>AgentSync Studio — Cross-Agent MCP &amp; Rules Hub</title>
+  <title>AgentSync Studio — Config Editor, MCP CRUD &amp; Rules Hub</title>
   <link rel="stylesheet" href="/styles.css" />
 </head>
 <body>
@@ -16,7 +16,7 @@
             <span>AgentSync Studio</span>
             <span id="mode-pill" class="pill pill-demo" translate="no">LOADING</span>
           </div>
-          <div id="env-subtitle" class="brand-sub" data-i18n="subtitle">Inspect, diff, safely sync &amp; rollback AI agent configs</div>
+          <div id="env-subtitle" class="brand-sub" data-i18n="subtitle">Edit JSON/TOML configs, manage MCPs &amp; rules, safely sync &amp; rollback</div>
         </div>
       </div>
       <div class="topbar-actions">
@@ -50,25 +50,25 @@
     </section>
 
     <section class="guide-strip">
-      <button class="guide-step" data-jump="agents">
+      <button class="guide-step" data-jump="editor">
         <span class="step-num">1</span>
         <span class="step-copy">
-          <strong data-i18n="step1_title">Inspect Installed Agents</strong>
-          <small data-i18n="step1_desc">Check MCPs, rules &amp; masked secrets</small>
+          <strong data-i18n="step1_title">1. Edit Config &amp; MCPs</strong>
+          <small data-i18n="step1_desc">Modify JSON/TOML, args &amp; env with validation</small>
         </span>
       </button>
-      <button class="guide-step" data-jump="presets">
+      <button class="guide-step" data-jump="diff">
         <span class="step-num">2</span>
         <span class="step-copy">
-          <strong data-i18n="step2_title">Quick Install MCP Preset</strong>
-          <small data-i18n="step2_desc">Add Grok, GitHub, Playwright in 1 click</small>
+          <strong data-i18n="step2_title">2. Edit &amp; Sync Rules</strong>
+          <small data-i18n="step2_desc">Edit AGENTS.md / GEMINI.md &amp; compare diffs</small>
         </span>
       </button>
       <button class="guide-step" data-jump="sync">
         <span class="step-num">3</span>
         <span class="step-copy">
-          <strong data-i18n="step3_title">Dry-Run Sync &amp; Rollback</strong>
-          <small data-i18n="step3_desc">Preview JSON/TOML diff + auto backup</small>
+          <strong data-i18n="step3_title">3. Cross-Sync &amp; Rollback</strong>
+          <small data-i18n="step3_desc">Sync across tools + 1-click snapshot restore</small>
         </span>
       </button>
     </section>
@@ -76,8 +76,9 @@
     <nav class="tabs" role="tablist">
       <button class="tab active" data-tab="matrix" data-i18n="tab_matrix">MCP Matrix</button>
       <button class="tab" data-tab="agents" data-i18n="tab_agents">Detected Agents</button>
+      <button class="tab" data-tab="editor" data-i18n="tab_editor">Config Editor</button>
+      <button class="tab" data-tab="diff" data-i18n="tab_diff">Rules Editor &amp; Diff</button>
       <button class="tab" data-tab="presets" data-i18n="tab_presets">Quick Install MCP</button>
-      <button class="tab" data-tab="diff" data-i18n="tab_diff">Rules Diff</button>
       <button class="tab" data-tab="sync" data-i18n="tab_sync">Safe Sync</button>
       <button class="tab" data-tab="snapshots" data-i18n="tab_snaps">Snapshots &amp; Export</button>
     </nav>
@@ -87,11 +88,11 @@
         <div class="panel-header">
           <div>
             <h2 data-i18n="matrix_title">Cross-Agent MCP Alignment Matrix</h2>
-            <p class="muted" data-i18n="matrix_desc">Compare MCP servers across installed agents. Click any Sync action to align drift or missing entries.</p>
+            <p class="muted" data-i18n="matrix_desc">Compare MCP servers across installed agents. Click Sync → to align drift or missing entries.</p>
           </div>
           <div class="toolbar">
             <input id="matrix-search" type="search" class="input" data-i18n-placeholder="search_placeholder" placeholder="Filter MCP servers..." />
-            <button id="btn-quick-install-jump" class="btn btn-ghost" data-i18n="add_preset_btn">+ Quick Install MCP</button>
+            <button id="btn-open-editor-jump" class="btn btn-ghost" data-i18n="open_editor_btn">Open Config Editor</button>
             <button id="btn-quick-sync" class="btn btn-accent" data-i18n="open_sync_btn">Sync in Studio →</button>
           </div>
         </div>
@@ -107,7 +108,7 @@
         <div class="panel-header">
           <div>
             <h2 data-i18n="agents_title">Discovered AI Coding Agents</h2>
-            <p class="muted" data-i18n="agents_desc">Installed agents are shown first with collapsed env drawers and masked tokens.</p>
+            <p class="muted" data-i18n="agents_desc">Edit any client's raw config, rules, or individual MCP servers directly with automatic backup snapshots.</p>
           </div>
         </div>
         <div id="agents-grid" class="agents-grid"></div>
@@ -117,11 +118,111 @@
         </div>
       </section>
 
+      <section id="tab-editor" class="panel">
+        <div class="panel-header">
+          <div>
+            <h2 data-i18n="editor_title">Visual Config &amp; MCP Editor</h2>
+            <p class="muted" data-i18n="editor_desc">Edit custom MCP parameters or edit raw JSON/TOML configs with live syntax validation and snapshot safety.</p>
+          </div>
+          <div class="toolbar">
+            <select id="editor-agent-select" class="select"></select>
+            <span id="editor-format-badge" class="chip" translate="no">TOML</span>
+            <button id="btn-editor-reload" class="btn btn-ghost" data-i18n="reload_btn">Reload</button>
+          </div>
+        </div>
+        <div id="editor-path" class="agent-path" translate="no"></div>
+
+        <div class="editor-layout">
+          <div class="editor-card">
+            <h3 class="card-heading" data-i18n="mcp_form_title">Add / Edit Custom MCP Server</h3>
+            <div class="form-grid">
+              <label class="field">
+                <span data-i18n="mcp_name_label">Server Name</span>
+                <input id="mcp-name-input" class="input" translate="no" placeholder="e.g. my-mcp-server" />
+              </label>
+              <label class="field">
+                <span data-i18n="mcp_cmd_label">Command (or leave empty for URL)</span>
+                <input id="mcp-cmd-input" class="input" translate="no" placeholder="e.g. npx or uvx or grok-kit" />
+              </label>
+              <label class="field">
+                <span data-i18n="mcp_args_label">Args (space-separated or JSON array)</span>
+                <input id="mcp-args-input" class="input" translate="no" placeholder='-y @modelcontextprotocol/server-github' />
+              </label>
+              <label class="field">
+                <span data-i18n="mcp_url_label">HTTP URL (optional, for remote MCP)</span>
+                <input id="mcp-url-input" class="input" translate="no" placeholder="https://..." />
+              </label>
+            </div>
+            <label class="field field-full">
+              <span data-i18n="mcp_env_label">Environment Variables (one KEY=VALUE per line)</span>
+              <textarea id="mcp-env-input" class="textarea textarea-sm" translate="no" placeholder="API_KEY=your-key&#10;MODE=production"></textarea>
+            </label>
+            <div class="toolbar">
+              <button id="btn-mcp-preview" class="btn btn-ghost" data-i18n="mcp_preview_btn">Preview MCP Diff</button>
+              <button id="btn-mcp-save" class="btn btn-primary" data-i18n="mcp_save_btn">Snapshot &amp; Save MCP</button>
+            </div>
+          </div>
+
+          <div class="editor-card">
+            <div class="panel-header compact">
+              <h3 class="card-heading" data-i18n="raw_editor_title">Raw Config File (JSON / TOML)</h3>
+              <div class="toolbar">
+                <button id="btn-cfg-preview" class="btn btn-ghost" data-i18n="validate_preview_btn">Validate &amp; Preview Diff</button>
+                <button id="btn-cfg-save" class="btn btn-primary" data-i18n="save_cfg_btn">Snapshot &amp; Save File</button>
+              </div>
+            </div>
+            <div id="cfg-error-banner" class="error-banner hidden"></div>
+            <textarea id="raw-config-textarea" class="textarea textarea-lg" spellcheck="false" translate="no"></textarea>
+          </div>
+        </div>
+
+        <div id="editor-diff-wrap" class="preset-preview hidden">
+          <div id="editor-diff-meta" class="diff-meta"></div>
+          <pre id="editor-diff-output" class="code-box diff-box" translate="no"></pre>
+        </div>
+      </section>
+
+      <section id="tab-diff" class="panel">
+        <div class="panel-header">
+          <div>
+            <h2 data-i18n="diff_title">Rules Editor &amp; Cross-Agent Diff</h2>
+            <p class="muted" data-i18n="diff_desc">Compare CLAUDE.md / AGENTS.md / GEMINI.md, sync rules across tools, or edit Markdown directly.</p>
+          </div>
+          <div class="toolbar">
+            <select id="diff-left" class="select"></select>
+            <span class="muted">vs</span>
+            <select id="diff-right" class="select"></select>
+            <button id="btn-run-diff" class="btn btn-ghost" data-i18n="compare_rules">Compare Rules</button>
+            <button id="btn-sync-rules" class="btn btn-accent" data-i18n="sync_rules_btn">Sync Left → Right</button>
+          </div>
+        </div>
+        <div id="diff-meta" class="diff-meta"></div>
+        <pre id="diff-output" class="code-box diff-box" translate="no"></pre>
+
+        <div class="rules-editor-section">
+          <div class="panel-header compact">
+            <div>
+              <h3 class="card-heading" data-i18n="rules_edit_title">Edit Agent Rules Markdown</h3>
+              <div id="rule-edit-path" class="agent-path" translate="no"></div>
+            </div>
+            <div class="toolbar">
+              <select id="rule-edit-agent" class="select"></select>
+              <button id="btn-rule-preview" class="btn btn-ghost" data-i18n="preview_btn">Preview Diff</button>
+              <button id="btn-rule-save" class="btn btn-primary" data-i18n="save_rules_btn">Snapshot &amp; Save Rules</button>
+            </div>
+          </div>
+          <textarea id="rule-editor-textarea" class="textarea textarea-md" spellcheck="false" translate="no"></textarea>
+          <div id="rule-preview-wrap" class="preset-preview hidden">
+            <pre id="rule-preview-diff" class="code-box diff-box" translate="no"></pre>
+          </div>
+        </div>
+      </section>
+
       <section id="tab-presets" class="panel">
         <div class="panel-header">
           <div>
             <h2 data-i18n="presets_title">Quick Install Curated MCP Presets</h2>
-            <p class="muted" data-i18n="presets_desc">Pick any target agent (JSON or Codex TOML), preview the diff safely, then install with automatic snapshot backup.</p>
+            <p class="muted" data-i18n="presets_desc">Pick a target agent (JSON or Codex TOML), preview the diff safely, then install with automatic snapshot backup.</p>
           </div>
           <div class="toolbar">
             <label class="inline-field">
@@ -135,23 +236,6 @@
           <div class="diff-meta" id="preset-preview-meta"></div>
           <pre id="preset-preview-diff" class="code-box diff-box" translate="no"></pre>
         </div>
-      </section>
-
-      <section id="tab-diff" class="panel">
-        <div class="panel-header">
-          <div>
-            <h2 data-i18n="diff_title">Global Rules &amp; Instructions Diff</h2>
-            <p class="muted" data-i18n="diff_desc">Inspect divergence between CLAUDE.md, AGENTS.md, and GEMINI.md.</p>
-          </div>
-          <div class="toolbar">
-            <select id="diff-left" class="select"></select>
-            <span class="muted">vs</span>
-            <select id="diff-right" class="select"></select>
-            <button id="btn-run-diff" class="btn btn-primary" data-i18n="compare_rules">Compare Rules</button>
-          </div>
-        </div>
-        <div id="diff-meta" class="diff-meta"></div>
-        <pre id="diff-output" class="code-box diff-box" translate="no"></pre>
       </section>
 
       <section id="tab-sync" class="panel">
@@ -189,7 +273,7 @@
             <div class="panel-header">
               <div>
                 <h2 data-i18n="snaps_title">Snapshot Timeline</h2>
-                <p class="muted" data-i18n="snaps_desc">Instant 1-click rollback to any pre-sync file state.</p>
+                <p class="muted" data-i18n="snaps_desc">Instant 1-click rollback to any pre-sync or pre-edit file state.</p>
               </div>
             </div>
             <div id="snapshots-list" class="snapshots-list"></div>
