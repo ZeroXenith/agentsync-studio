@@ -17,8 +17,15 @@ from ._version import __version__
 from .adapters import discover_all, serialize_report
 from .diff_engine import build_mcp_matrix, diff_rule_files, summarize_report
 from .models import AgentProfile, ScanReport
+from .presets import list_presets
 from .snapshot import SnapshotManager
-from .sync_engine import apply_mcp_sync, export_bundle, plan_mcp_sync
+from .sync_engine import (
+    apply_mcp_sync,
+    apply_preset_install,
+    export_bundle,
+    plan_mcp_sync,
+    plan_preset_install,
+)
 
 _CONTENT_TYPES = {
     ".html": "text/html; charset=utf-8",
@@ -55,6 +62,14 @@ class StudioState:
             summary = summarize_report(report, matrix)
             summary["snapshots"] = len(self.snapshot_manager.list_snapshots())
             return report, [dataclasses.asdict(r) for r in matrix], summary
+
+    def scan_payload(self) -> dict[str, Any]:
+        report, matrix, summary = self.scan()
+        payload = serialize_report(report, redact=True)
+        payload["matrix"] = matrix
+        payload["summary"] = summary
+        payload["version"] = __version__
+        return payload
 
     def find_agent(self, report: ScanReport, agent_id: str) -> AgentProfile:
         for agent in report.agents:
@@ -114,12 +129,11 @@ class _StudioHandler(BaseHTTPRequestHandler):
                 return
 
             if path == "/api/scan":
-                report, matrix, summary = self.state.scan()
-                payload = serialize_report(report, redact=True)
-                payload["matrix"] = matrix
-                payload["summary"] = summary
-                payload["version"] = __version__
-                self._send_json(200, payload)
+                self._send_json(200, self.state.scan_payload())
+                return
+
+            if path == "/api/presets":
+                self._send_json(200, {"presets": list_presets()})
                 return
 
             if path == "/api/diff/rules":
@@ -195,16 +209,54 @@ class _StudioHandler(BaseHTTPRequestHandler):
                     self.state.snapshot_manager,
                     server_names=servers,
                 )
-                new_report, matrix, summary = self.state.scan()
-                scan_payload = serialize_report(new_report, redact=True)
-                scan_payload["matrix"] = matrix
-                scan_payload["summary"] = summary
                 self._send_json(
                     200,
                     {
                         "snapshot": dataclasses.asdict(snap),
                         "plan": dataclasses.asdict(plan),
-                        "scan": scan_payload,
+                        "scan": self.state.scan_payload(),
+                    },
+                )
+                return
+
+            if path == "/api/presets/preview":
+                target_id = str(body.get("target", ""))
+                preset_name = str(body.get("preset", ""))
+                env_raw = body.get("env")
+                env_overrides = (
+                    {str(k): str(v) for k, v in env_raw.items()}
+                    if isinstance(env_raw, dict)
+                    else None
+                )
+                report, _, _ = self.state.scan()
+                dst = self.state.find_agent(report, target_id)
+                plan = plan_preset_install(dst, preset_name, env_overrides=env_overrides)
+                self._send_json(200, dataclasses.asdict(plan))
+                return
+
+            if path == "/api/presets/apply":
+                target_id = str(body.get("target", ""))
+                preset_name = str(body.get("preset", ""))
+                env_raw = body.get("env")
+                env_overrides = (
+                    {str(k): str(v) for k, v in env_raw.items()}
+                    if isinstance(env_raw, dict)
+                    else None
+                )
+                report, _, _ = self.state.scan()
+                dst = self.state.find_agent(report, target_id)
+                snap, plan = apply_preset_install(
+                    dst,
+                    preset_name,
+                    self.state.snapshot_manager,
+                    env_overrides=env_overrides,
+                )
+                self._send_json(
+                    200,
+                    {
+                        "snapshot": dataclasses.asdict(snap),
+                        "plan": dataclasses.asdict(plan),
+                        "scan": self.state.scan_payload(),
                     },
                 )
                 return
@@ -212,16 +264,12 @@ class _StudioHandler(BaseHTTPRequestHandler):
             if path == "/api/snapshots/rollback":
                 snap_id = str(body.get("snapshot_id", ""))
                 restored = self.state.snapshot_manager.rollback(snap_id)
-                new_report, matrix, summary = self.state.scan()
-                scan_payload = serialize_report(new_report, redact=True)
-                scan_payload["matrix"] = matrix
-                scan_payload["summary"] = summary
                 self._send_json(
                     200,
                     {
                         "snapshot_id": snap_id,
                         "restored": restored,
-                        "scan": scan_payload,
+                        "scan": self.state.scan_payload(),
                     },
                 )
                 return
@@ -270,7 +318,7 @@ def serve_ui(
     )
     actual_host, actual_port = server.server_address
     url = f"http://{actual_host}:{actual_port}"
-    print(f"AgentSync Studio v{__version__} listening at {url} (demo={demo_mode})")
+    print(f"AgentSync Studio v{__version__} listening at {url} (demo={demo_mode})", flush=True)
     if open_browser:
         webbrowser.open(url)
     try:

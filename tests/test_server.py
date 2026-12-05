@@ -84,3 +84,23 @@ def test_static_ui_and_rest_api_lifecycle(studio_http_url: tuple[str, Path]) -> 
 
     exported = _http_json(f"{base_url}/api/export?format=markdown")
     assert "# AgentSync Studio Export" in exported["content"]
+
+    presets = _http_json(f"{base_url}/api/presets")
+    assert any(p["name"] == "grok-mcp" for p in presets["presets"])
+
+    p_preview = _http_json(
+        f"{base_url}/api/presets/preview",
+        {"target": "codex", "preset": "fetch"},
+    )
+    assert p_preview["to_add"] == ["fetch"]
+
+    p_apply = _http_json(
+        f"{base_url}/api/presets/apply",
+        {"target": "codex", "preset": "fetch"},
+    )
+    assert "[mcp_servers.fetch]" in codex_path.read_text(encoding="utf-8")
+    _http_json(
+        f"{base_url}/api/snapshots/rollback",
+        {"snapshot_id": p_apply["snapshot"]["snapshot_id"]},
+    )
+    assert codex_path.read_text(encoding="utf-8") == before_toml

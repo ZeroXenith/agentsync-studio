@@ -19,6 +19,7 @@ from .models import (
     SnapshotRecord,
     SyncPlan,
 )
+from .presets import get_preset
 from .redaction import redact_env
 from .snapshot import SnapshotManager
 
@@ -156,15 +157,11 @@ def _select_servers(
     return selected
 
 
-def plan_mcp_sync(
-    source: AgentProfile,
+def _plan_servers(
+    source_id: str,
     target: AgentProfile,
-    server_names: Sequence[str] | None = None,
+    selected: Sequence[MCPServerEntry],
 ) -> SyncPlan:
-    """Compute a dry-run sync plan and redacted unified diff without modifying files."""
-    if source.id == target.id:
-        raise ValueError("Source and target agent cannot be the same.")
-    selected = _select_servers(source, server_names)
     target_by_name = {srv.name: srv for srv in target.mcp_servers}
 
     to_add: list[str] = []
@@ -196,7 +193,7 @@ def plan_mcp_sync(
         )
     )
     return SyncPlan(
-        source_agent=source.id,
+        source_agent=source_id,
         target_agent=target.id,
         target_path=str(target_path),
         to_add=to_add,
@@ -206,6 +203,39 @@ def plan_mcp_sync(
     )
 
 
+def _apply_servers(
+    source_id: str,
+    target: AgentProfile,
+    snapshot_manager: SnapshotManager,
+    selected: Sequence[MCPServerEntry],
+    note: str,
+) -> tuple[SnapshotRecord, SyncPlan]:
+    plan = _plan_servers(source_id, target, selected)
+    target_path = Path(target.config_path)
+    snapshot = snapshot_manager.create_snapshot(
+        files=[target_path],
+        source_agent=source_id,
+        target_agent=target.id,
+        note=note,
+    )
+    updated_text = _render_updated_config(target, selected, redact_preview=False)
+    target_path.parent.mkdir(parents=True, exist_ok=True)
+    target_path.write_text(updated_text, encoding="utf-8")
+    return snapshot, plan
+
+
+def plan_mcp_sync(
+    source: AgentProfile,
+    target: AgentProfile,
+    server_names: Sequence[str] | None = None,
+) -> SyncPlan:
+    """Compute a dry-run sync plan and redacted unified diff without modifying files."""
+    if source.id == target.id:
+        raise ValueError("Source and target agent cannot be the same.")
+    selected = _select_servers(source, server_names)
+    return _plan_servers(source.id, target, selected)
+
+
 def apply_mcp_sync(
     source: AgentProfile,
     target: AgentProfile,
@@ -213,21 +243,54 @@ def apply_mcp_sync(
     server_names: Sequence[str] | None = None,
 ) -> tuple[SnapshotRecord, SyncPlan]:
     """Create a pre-sync snapshot and write selected MCP entries to ``target``."""
-    plan = plan_mcp_sync(source, target, server_names=server_names)
+    if source.id == target.id:
+        raise ValueError("Source and target agent cannot be the same.")
     selected = _select_servers(source, server_names)
+    note = f"Sync {len(selected)} MCP server(s) from {source.id} to {target.id}"
+    return _apply_servers(source.id, target, snapshot_manager, selected, note)
 
-    target_path = Path(target.config_path)
-    snapshot = snapshot_manager.create_snapshot(
-        files=[target_path],
-        source_agent=source.id,
-        target_agent=target.id,
-        note=f"Sync {len(selected)} MCP server(s) from {source.id} to {target.id}",
+
+def _resolve_preset_entry(
+    preset_name: str,
+    env_overrides: dict[str, str] | None = None,
+) -> MCPServerEntry:
+    preset = get_preset(preset_name)
+    merged_env = dict(preset.server.env)
+    if env_overrides:
+        for key, val in env_overrides.items():
+            clean_val = str(val).strip()
+            if clean_val:
+                merged_env[str(key)] = clean_val
+    return MCPServerEntry(
+        name=preset.server.name,
+        command=preset.server.command,
+        args=preset.server.args,
+        env=merged_env,
+        url=preset.server.url,
+        transport=preset.server.transport,
     )
 
-    updated_text = _render_updated_config(target, selected, redact_preview=False)
-    target_path.parent.mkdir(parents=True, exist_ok=True)
-    target_path.write_text(updated_text, encoding="utf-8")
-    return snapshot, plan
+
+def plan_preset_install(
+    target: AgentProfile,
+    preset_name: str,
+    env_overrides: dict[str, str] | None = None,
+) -> SyncPlan:
+    """Preview installing a built-in MCP preset into ``target``."""
+    entry = _resolve_preset_entry(preset_name, env_overrides=env_overrides)
+    return _plan_servers(f"preset:{preset_name}", target, [entry])
+
+
+def apply_preset_install(
+    target: AgentProfile,
+    preset_name: str,
+    snapshot_manager: SnapshotManager,
+    env_overrides: dict[str, str] | None = None,
+) -> tuple[SnapshotRecord, SyncPlan]:
+    """Snapshot ``target`` config and install a curated MCP preset."""
+    entry = _resolve_preset_entry(preset_name, env_overrides=env_overrides)
+    note = f"Install MCP preset '{preset_name}' into {target.id}"
+    return _apply_servers(f"preset:{preset_name}", target, snapshot_manager, [entry], note)
 
 
 def export_bundle(

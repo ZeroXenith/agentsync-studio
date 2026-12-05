@@ -12,7 +12,13 @@ from agentsync_studio.cli import main
 from agentsync_studio.demo import create_demo_workspace
 from agentsync_studio.diff_engine import build_mcp_matrix, diff_rule_files
 from agentsync_studio.snapshot import SnapshotManager
-from agentsync_studio.sync_engine import apply_mcp_sync, export_bundle, plan_mcp_sync
+from agentsync_studio.sync_engine import (
+    apply_mcp_sync,
+    apply_preset_install,
+    export_bundle,
+    plan_mcp_sync,
+    plan_preset_install,
+)
 
 
 def test_matrix_detects_drift_and_missing(tmp_path: Path) -> None:
@@ -129,3 +135,22 @@ def test_sanitized_export_and_cli_demo_commands(
     md = export_bundle(rep, build_mcp_matrix(rep.agents), fmt="markdown")
     assert "# AgentSync Studio Export" in md
     assert "| `github` |" in md
+
+
+def test_preset_preview_install_and_rollback(tmp_path: Path) -> None:
+    home, ws = create_demo_workspace(tmp_path)
+    mgr = SnapshotManager(tmp_path / "snaps")
+    report = discover_all(home_dir=home, workspace_dir=ws, demo_mode=True)
+    codex = [a for a in report.agents if a.id == "codex"][0]
+    codex_cfg = Path(codex.config_path)
+    before = codex_cfg.read_text(encoding="utf-8")
+
+    plan = plan_preset_install(codex, "fetch")
+    assert plan.to_add == ["fetch"]
+    assert "[mcp_servers.fetch]" in plan.preview_diff
+
+    snap, _ = apply_preset_install(codex, "fetch", mgr)
+    assert "[mcp_servers.fetch]" in codex_cfg.read_text(encoding="utf-8")
+
+    mgr.rollback(snap.snapshot_id)
+    assert codex_cfg.read_text(encoding="utf-8") == before
