@@ -14,6 +14,7 @@ from ._version import __version__
 from .adapters import discover_all, serialize_report
 from .demo import create_demo_workspace
 from .diff_engine import build_mcp_matrix, diff_rule_files, summarize_report
+from .health import probe_mcp_server
 from .models import AgentProfile, ScanReport
 from .snapshot import SnapshotManager
 from .sync_engine import apply_mcp_sync, export_bundle, plan_mcp_sync
@@ -106,6 +107,13 @@ def build_parser() -> argparse.ArgumentParser:
     ui_p.add_argument("--port", type=int, default=8765)
     ui_p.add_argument("--no-browser", action="store_true")
     _add_env_flags(ui_p)
+
+    chk_p = sub.add_parser("check", help="Run live initialize + tools/list MCP health checks.")
+    chk_p.add_argument("--agent", default=None, help="Filter to a single agent ID.")
+    chk_p.add_argument("--server", default=None, help="Filter to a single MCP server name.")
+    chk_p.add_argument("--timeout", type=float, default=6.0, help="Probe timeout in seconds.")
+    chk_p.add_argument("--format", choices=("table", "json"), default="table")
+    _add_env_flags(chk_p)
 
     return parser
 
@@ -233,6 +241,33 @@ def main(argv: Sequence[str] | None = None) -> int:
             else:
                 print(content)
             return 0
+
+        if args.command == "check":
+            targets = [a for a in report.agents if a.installed]
+            if args.agent:
+                targets = [_find_agent(report, args.agent)]
+            all_results = []
+            for agent in targets:
+                for srv in agent.mcp_servers:
+                    if args.server and srv.name != args.server:
+                        continue
+                    res = probe_mcp_server(srv, timeout=args.timeout, demo_mode=is_demo)
+                    all_results.append((agent.id, res))
+            if args.format == "json":
+                payload = [
+                    {"agent": agent_id, **dataclasses.asdict(res)}
+                    for agent_id, res in all_results
+                ]
+                print(json.dumps(payload, indent=2, ensure_ascii=False))
+            else:
+                for agent_id, res in all_results:
+                    lat = f"{res.latency_ms:.0f}ms" if res.latency_ms is not None else "-"
+                    detail = f"{res.tool_count} tools" if res.ok else (res.error or res.status)
+                    print(
+                        f"[{res.status.upper():<7}] {agent_id}/{res.server_name} "
+                        f"({lat}) - {detail}"
+                    )
+            return 0 if all(res.ok for _, res in all_results) else 1
 
     except (OSError, ValueError, json.JSONDecodeError) as exc:
         print(f"Error: {exc}", file=sys.stderr)

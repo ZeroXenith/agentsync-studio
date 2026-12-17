@@ -126,3 +126,101 @@ def diff_rule_files(
         "removed": removed,
         "diff_text": "".join(diff_lines),
     }
+
+
+_SKILL_CAPABLE_IDS = {"claude-code", "codex", "antigravity"}
+
+
+def build_recommendations(
+    report: ScanReport,
+    matrix: Sequence[MatrixRow],
+) -> list[dict[str, Any]]:
+    """Compute actionable cross-agent alignment suggestions for the Overview dashboard."""
+    installed = [agent for agent in report.agents if agent.installed]
+    by_id = {agent.id: agent for agent in installed}
+    recs: list[dict[str, Any]] = []
+
+    # 1. Missing primary rule files
+    rule_sources = [
+        agent
+        for agent in installed
+        if agent.rule_files and agent.rule_files[0].exists and agent.rule_files[0].line_count > 0
+    ]
+    if rule_sources:
+        best_rule_src = max(rule_sources, key=lambda a: a.rule_files[0].line_count)
+        for dst in installed:
+            if dst.id == best_rule_src.id or not dst.rule_files:
+                continue
+            if not dst.rule_files[0].exists:
+                recs.append(
+                    {
+                        "id": f"rule:{best_rule_src.id}:{dst.id}",
+                        "kind": "sync_rule",
+                        "source": best_rule_src.id,
+                        "source_name": best_rule_src.display_name,
+                        "target": dst.id,
+                        "target_name": dst.display_name,
+                        "label": best_rule_src.rule_files[0].label,
+                    }
+                )
+
+    # 2. Missing skills across skill-capable agents
+    skill_agents = [agent for agent in installed if agent.id in _SKILL_CAPABLE_IDS]
+    seen_skill_pairs: set[tuple[str, str]] = set()
+    for src in skill_agents:
+        for skill in src.skills:
+            for dst in skill_agents:
+                if dst.id == src.id:
+                    continue
+                if any(s.name == skill.name for s in dst.skills):
+                    continue
+                if (dst.id, skill.name) in seen_skill_pairs:
+                    continue
+                seen_skill_pairs.add((dst.id, skill.name))
+                recs.append(
+                    {
+                        "id": f"skill:{src.id}:{dst.id}:{skill.name}",
+                        "kind": "sync_skill",
+                        "source": src.id,
+                        "source_name": src.display_name,
+                        "target": dst.id,
+                        "target_name": dst.display_name,
+                        "skill": skill.name,
+                    }
+                )
+
+    # 3. Drifted or missing MCP servers (drift prioritized before missing)
+    drift_mcps: list[dict[str, Any]] = []
+    missing_mcps: list[dict[str, Any]] = []
+    for row in matrix:
+        src_id = next(
+            (a.id for a in installed if row.statuses.get(a.id) == "synced"),
+            None,
+        )
+        if src_id is None:
+            continue
+        drifted = [a for a in installed if row.statuses.get(a.id) == "drift"]
+        missing = [a for a in installed if row.statuses.get(a.id) == "missing"]
+        if not drifted and not missing:
+            continue
+        targets = [
+            {"id": a.id, "name": a.display_name, "status": row.statuses[a.id]}
+            for a in (drifted + missing)
+        ]
+        item = {
+            "id": f"mcp:{row.server_name}",
+            "kind": "sync_mcp",
+            "server": row.server_name,
+            "source": src_id,
+            "source_name": by_id[src_id].display_name,
+            "targets": targets,
+            "reason": "drift" if drifted else "missing",
+        }
+        if drifted:
+            drift_mcps.append(item)
+        else:
+            missing_mcps.append(item)
+
+    recs.extend(drift_mcps)
+    recs.extend(missing_mcps)
+    return recs[:12]

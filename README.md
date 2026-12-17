@@ -5,8 +5,8 @@
 ![Zero Dependencies](https://img.shields.io/badge/dependencies-zero-10b981.svg)
 ![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)
 
-**Stop editing five AI coding agent config files by hand.**  
-**AgentSync Studio** is a zero-dependency, local-first Web UI and CLI hub to **inspect, diff, safely sync, and rollback** MCP servers, instruction rules (`CLAUDE.md` / `AGENTS.md` / `GEMINI.md`), and skills across **Claude Code, OpenAI Codex, Cursor, Antigravity, Windsurf, and VS Code**.
+**One local control center for all your AI coding assistants.**  
+**AgentSync Studio** is a zero-dependency, local-first Web UI and CLI workbench to **inspect, health-check, diff, safely sync, and rollback** MCP plugins, global instruction rules (`CLAUDE.md` / `AGENTS.md` / `GEMINI.md`), and reusable skills (`SKILL.md`) across **Claude Code (including Windows WSL2), OpenAI Codex, Antigravity, Cursor, Windsurf, and VS Code Copilot**.
 
 ![AgentSync Studio Dashboard](docs/dashboard-preview.png)
 
@@ -14,18 +14,19 @@
 
 ## Why AgentSync Studio?
 
-If you switch between **Claude Code**, **Codex**, **Cursor**, **Antigravity**, and **Windsurf**, your setup quickly drifts:
-- MCP servers use **incompatible formats** (`mcpServers` JSON vs. Codex `[mcp_servers.*]` TOML vs. `.vscode/mcp.json` `servers`).
-- Rules and skills silently diverge across `~/.claude/`, `~/.codex/`, `~/.cursor/`, and `~/.gemini/`.
-- Copying configs manually risks **breaking existing keys** or **leaking API tokens** when sharing bundles.
+If you switch between **Claude Code**, **OpenAI Codex**, **Antigravity**, **Cursor**, and **Windsurf**, your local setup quickly drifts:
+- **Rules & memory diverge**: Your coding standards live in Antigravity's `GEMINI.md`, while Codex (`AGENTS.md`) or Claude Code (`CLAUDE.md`) knows nothing about them.
+- **Incompatible MCP formats**: Claude/Antigravity/Cursor use JSON (`mcpServers`), Codex uses TOML (`[mcp_servers.*]`), and VS Code uses `servers` — plus a typo in JSON/TOML breaks startup.
+- **WSL & Windows split**: On Windows, Claude Code often runs inside WSL2 (`Ubuntu` / `\\wsl.localhost\...`) while Codex and Antigravity run natively on Windows.
+- **No visibility into broken plugins**: You don't know if an MCP server actually boots or exposes tools until an agent fails mid-session.
 
-**AgentSync Studio** solves all three locally — with **zero external packages**, **no telemetry**, and **automatic snapshots before every write**.
+**AgentSync Studio** solves all four locally — with **zero external packages**, **no telemetry**, **secret redaction everywhere**, and **automatic byte-level snapshots before every write**.
 
 ---
 
 ## 2-Second Tryout (`--demo` Sandbox)
 
-Test the full dashboard safely in an isolated temporary sandbox (never touches your real home config files):
+Test the full 4-workspace dashboard safely in an isolated temporary sandbox (never touches your real home config files):
 
 ```bash
 pip install -e .
@@ -37,8 +38,30 @@ Or inspect your own machine in **read-only mode**:
 ```bash
 agentsync scan
 agentsync matrix
+agentsync check --agent claude-code
 agentsync ui
 ```
+
+---
+
+## 4-Workspace Workbench (v0.4.0)
+
+1. **Overview & Health (`总览与体检`)**
+   - **Smart Alignment Suggestions**: Automatically detects missing rules, un-synced skills, and drifted/missing MCP plugins across your installed assistants, with 1-click dry-run diff & snapshot sync.
+   - **Live MCP Health Probe**: Click **Probe MCPs** on any assistant card (or **Probe** on a single plugin) to run live `initialize` + `tools/list` checks (`ms` latency + discovered tool list).
+2. **MCP Hub (`插件中心`)**
+   - **Cross-Agent Alignment Matrix**: Highlights `SYNCED`, `DRIFT`, and `MISSING` servers across JSON and TOML agents with 1-click alignment.
+   - **Quick Install Presets**: Curated presets (`filesystem`, `github`, `grok-mcp`, `playwright`, `fetch`, `postgres`) adapted automatically to target JSON or Codex TOML.
+   - **Custom MCP CRUD & Batch Sync**: Form controls to add/edit/delete individual servers or batch-copy across assistants.
+3. **Rules & Skills (`规则与技能`)**
+   - **Rules Editor & Sync**: Edit `GEMINI.md` / `AGENTS.md` / `CLAUDE.md` directly or compare unified diffs side-by-side and sync across assistants.
+   - **Skills Hub (`SKILL.md`)**: Inspect discovered skills, view files inside each skill folder, preview diffs, and sync `SKILL.md` safely between Antigravity, Codex, and Claude Code.
+4. **Config & Time Machine (`高级与时光机`)**
+   - **Validated Raw Config Editor**: Edit raw JSON or TOML configs with live syntax checking and unified diff preview.
+   - **Snapshot Time Machine**: Automatic byte-level backups under `~/.agentsync/snapshots/` before every change, with 1-click rollback.
+   - **Sanitized Stack Export**: Export secret-masked Markdown or JSON inventories safe to share in docs or GitHub issues.
+
+*(Auto-detects browser language `EN / 中文`, plus `?lang=en` / `?lang=zh` query override and a top-bar language toggle.)*
 
 ---
 
@@ -46,25 +69,12 @@ agentsync ui
 
 | Agent | MCP Config Path | Format | Rules & Skills Discovery |
 | --- | --- | --- | --- |
-| **Claude Code** | `~/.claude.json` | JSON (`mcpServers`) | `~/.claude/CLAUDE.md`, `~/.claude/skills/` |
+| **Claude Code** | `~/.claude.json` *(auto-falls back to WSL2 on Windows)* | JSON (`mcpServers`) | `~/.claude/CLAUDE.md`, `~/.claude/skills/` |
 | **OpenAI Codex** | `~/.codex/config.toml` | TOML (`[mcp_servers.*]`) | `~/.codex/AGENTS.md`, `~/.codex/skills/` |
+| **Antigravity** | `~/.gemini/config/mcp_config.json` *(or `~/.gemini/settings.json`)* | JSON (`mcpServers`) | `~/.gemini/config/GEMINI.md`, `~/.gemini/config/skills/` |
 | **Cursor** | `~/.cursor/mcp.json` | JSON (`mcpServers`) | `~/.cursor/rules/*.mdc` |
-| **Antigravity** | `~/.gemini/settings.json` | JSON (`mcpServers`) | `~/.gemini/config/GEMINI.md`, `~/.gemini/config/skills/` |
 | **Windsurf** | `~/.codeium/windsurf/mcp_config.json` | JSON (`mcpServers`) | `~/.codeium/windsurf/memories/global_rules.md` |
 | **VS Code Copilot** | `<workspace>/.vscode/mcp.json` | JSON (`servers`) | `<workspace>/AGENTS.md`, `CLAUDE.md` |
-
----
-
-## Key Capabilities
-
-- **Visual Config Editor & MCP CRUD**: Edit raw JSON/TOML configs (`config.toml`, `settings.json`, `.claude.json`) with live syntax validation and diff previews, or add/edit/delete individual MCP servers via form controls.
-- **Rules Editor & Cross-Agent Sync**: Compare `CLAUDE.md`, `AGENTS.md`, and `GEMINI.md` side-by-side, sync rules across tools, or edit Markdown files directly with pre-save snapshots.
-- **Cross-Agent MCP Matrix**: Automatically computes canonical signatures and highlights `SYNCED`, `DRIFT`, and `MISSING` servers across JSON and TOML agents, with 1-click row sync into the Studio dry-run view.
-- **Quick Install MCP Presets**: Curated presets (`filesystem`, `github`, `grok-mcp`, `playwright`, `fetch`, `postgres`) ready to preview and install into any target agent (JSON or Codex TOML) with automatic backup snapshots.
-- **Built-in EN / 中文 Switcher & Clean Drawers**: Bilingual Web UI with `translate="no"` protection on technical identifiers and collapsible `env` drawers so long path variables never overflow cards.
-- **Dry-Run First + Auto-Snapshot Sync**: Previews a secret-redacted unified diff before changing anything; writing changes (`--apply` or UI button) saves an exact byte-level backup under `~/.agentsync/snapshots/` for 1-click rollback.
-- **Secret Redaction Everywhere**: Masks API keys, tokens, and credentials (`KEY`, `TOKEN`, `SECRET`, `PASSWORD`, `AUTH`) across UI cards, diff previews, CLI output, and Markdown/JSON exports.
-- **TOML Preservation**: Upserts `[mcp_servers.<name>]` blocks cleanly without clobbering unrelated Codex settings (e.g., `model`, `[features]`).
 
 ---
 
@@ -76,6 +86,10 @@ agentsync scan --format markdown
 
 # Print cross-agent MCP alignment status
 agentsync matrix
+
+# Run live MCP initialize + tools/list health probes
+agentsync check
+agentsync check --agent claude-code --format json
 
 # Compare primary instruction files between two agents
 agentsync diff claude-code codex
@@ -100,15 +114,18 @@ agentsync export --format markdown -o agent-stack.md
 
 ```text
 src/agentsync_studio/
-├── _version.py      # Single source of truth package version
+├── _version.py      # Single source of truth package version (v0.4.0)
 ├── models.py        # AgentProfile, MCPServerEntry, MatrixRow, SyncPlan, SnapshotRecord
 ├── redaction.py     # Credential key & token masking for safe UI/diff/export views
-├── adapters.py      # Declarative JSON/TOML discovery across 6 AI coding agents
-├── diff_engine.py   # Canonical MCP matrix builder, KPI summary, rules unified diff
+├── adapters.py      # Cross-agent JSON/TOML + WSL2 discovery across 6 AI coding agents
+├── diff_engine.py   # Canonical MCP matrix, smart recommendations, rules unified diff
+├── health.py        # Live stdio & HTTP MCP initialize + tools/list health probe
+├── skills.py        # Skill inspection and snapshot-safe SKILL.md syncing
+├── editor.py        # Validated raw config editor, MCP CRUD, and rules editor/sync
 ├── snapshot.py      # Byte-level pre-sync snapshot manager & deterministic rollback
 ├── sync_engine.py   # Dry-run planner, TOML/JSON safe writer, sanitized exporter
 ├── server.py        # ThreadingHTTPServer REST API + offline static Web UI loader
-├── static/          # Zero-CDN dark-mode dashboard (HTML/CSS/vanilla JS)
+├── static/          # Zero-CDN 4-workspace bilingual dashboard (HTML/CSS/vanilla JS)
 ├── demo.py          # Isolated `--demo` multi-agent sandbox generator
 └── cli.py           # argparse entrypoint (`agentsync`)
 ```

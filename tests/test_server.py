@@ -52,10 +52,14 @@ def test_static_ui_and_rest_api_lifecycle(studio_http_url: tuple[str, Path]) -> 
         html = resp.read().decode("utf-8")
         assert resp.status == 200
         assert "AgentSync Studio" in html
+        for tab_id in ("tab-overview", "tab-mcps", "tab-rules-skills", "tab-advanced"):
+            assert tab_id in html
 
     scan = _http_json(f"{base_url}/api/scan")
     assert scan["demo_mode"] is True
     assert scan["summary"]["installed_agents"] == 5
+    assert isinstance(scan.get("recommendations"), list)
+    assert len(scan["recommendations"]) > 0
 
     diff = _http_json(f"{base_url}/api/diff/rules?left=claude-code&right=codex")
     assert diff["added"] > 0
@@ -149,4 +153,23 @@ def test_static_ui_and_rest_api_lifecycle(studio_http_url: tuple[str, Path]) -> 
     _http_json(
         f"{base_url}/api/snapshots/rollback",
         {"snapshot_id": rule_save["snapshot"]["snapshot_id"]},
+    )
+
+    health = _http_json(f"{base_url}/api/mcp/health", {"agent": "claude-code"})
+    assert len(health["results"]) == 5
+    gh_health = [r for r in health["results"] if r["server_name"] == "github"][0]
+    assert gh_health["ok"] is True
+    assert gh_health["tool_count"] >= 1
+
+    skill_info = _http_json(f"{base_url}/api/skills?agent=antigravity&name=sql-audit")
+    assert "sql-audit" in skill_info["content"]
+
+    skill_sync = _http_json(
+        f"{base_url}/api/skills/sync",
+        {"source": "antigravity", "target": "codex", "name": "sql-audit", "dry_run": False},
+    )
+    assert skill_sync["preview"]["changed"] is True
+    _http_json(
+        f"{base_url}/api/snapshots/rollback",
+        {"snapshot_id": skill_sync["snapshot"]["snapshot_id"]},
     )

@@ -15,7 +15,12 @@ from typing import Any
 
 from ._version import __version__
 from .adapters import discover_all, serialize_report
-from .diff_engine import build_mcp_matrix, diff_rule_files, summarize_report
+from .diff_engine import (
+    build_mcp_matrix,
+    build_recommendations,
+    diff_rule_files,
+    summarize_report,
+)
 from .editor import (
     delete_mcp_server,
     preview_raw_config_save,
@@ -27,8 +32,10 @@ from .editor import (
     sync_rule_file,
     upsert_mcp_server,
 )
+from .health import probe_mcp_server
 from .models import AgentProfile, MCPServerEntry, ScanReport
 from .presets import list_presets
+from .skills import read_skill, sync_skill
 from .snapshot import SnapshotManager
 from .sync_engine import (
     apply_mcp_sync,
@@ -63,22 +70,30 @@ class StudioState:
         self._lock = threading.Lock()
 
     def scan(self) -> tuple[ScanReport, list[dict[str, Any]], dict[str, int]]:
+        report, matrix, summary, _ = self._scan_full()
+        return report, matrix, summary
+
+    def _scan_full(
+        self,
+    ) -> tuple[ScanReport, list[dict[str, Any]], dict[str, int], list[dict[str, Any]]]:
         with self._lock:
             report = discover_all(
                 home_dir=self.home_dir,
                 workspace_dir=self.workspace_dir,
                 demo_mode=self.demo_mode,
             )
-            matrix = build_mcp_matrix(report.agents)
-            summary = summarize_report(report, matrix)
+            matrix_rows = build_mcp_matrix(report.agents)
+            summary = summarize_report(report, matrix_rows)
             summary["snapshots"] = len(self.snapshot_manager.list_snapshots())
-            return report, [dataclasses.asdict(r) for r in matrix], summary
+            recs = build_recommendations(report, matrix_rows)
+            return report, [dataclasses.asdict(r) for r in matrix_rows], summary, recs
 
     def scan_payload(self) -> dict[str, Any]:
-        report, matrix, summary = self.scan()
+        report, matrix, summary, recs = self._scan_full()
         payload = serialize_report(report, redact=True)
         payload["matrix"] = matrix
         payload["summary"] = summary
+        payload["recommendations"] = recs
         payload["version"] = __version__
         return payload
 
@@ -159,6 +174,14 @@ class _StudioHandler(BaseHTTPRequestHandler):
                 report, _, _ = self.state.scan()
                 agent = self.state.find_agent(report, agent_id)
                 self._send_json(200, read_rule_file(agent))
+                return
+
+            if path == "/api/skills":
+                agent_id = (query.get("agent") or [""])[0]
+                skill_name = (query.get("name") or [""])[0]
+                report, _, _ = self.state.scan()
+                agent = self.state.find_agent(report, agent_id)
+                self._send_json(200, read_skill(agent, skill_name))
                 return
 
             if path == "/api/diff/rules":
@@ -404,6 +427,48 @@ class _StudioHandler(BaseHTTPRequestHandler):
                     resp_sync["snapshot"] = dataclasses.asdict(snap)
                     resp_sync["scan"] = self.state.scan_payload()
                 self._send_json(200, resp_sync)
+                return
+
+            if path == "/api/mcp/health":
+                agent_id = str(body.get("agent", ""))
+                srv_filter = str(body["name"]) if body.get("name") else None
+                timeout = float(body.get("timeout", 6.0))
+                report, _, _ = self.state.scan()
+                agent = self.state.find_agent(report, agent_id)
+                targets = [
+                    srv
+                    for srv in agent.mcp_servers
+                    if srv_filter is None or srv.name == srv_filter
+                ]
+                results = [
+                    dataclasses.asdict(
+                        probe_mcp_server(srv, timeout=timeout, demo_mode=self.state.demo_mode)
+                    )
+                    for srv in targets
+                ]
+                self._send_json(200, {"agent": agent.id, "results": results})
+                return
+
+            if path == "/api/skills/sync":
+                src_id = str(body.get("source", ""))
+                dst_id = str(body.get("target", ""))
+                skill_name = str(body.get("name", ""))
+                dry_run = bool(body.get("dry_run", False))
+                report, _, _ = self.state.scan()
+                src = self.state.find_agent(report, src_id)
+                dst = self.state.find_agent(report, dst_id)
+                snap, preview = sync_skill(
+                    src,
+                    dst,
+                    skill_name,
+                    snapshot_manager=None if dry_run else self.state.snapshot_manager,
+                    dry_run=dry_run,
+                )
+                resp_skill: dict[str, Any] = {"preview": preview}
+                if snap is not None:
+                    resp_skill["snapshot"] = dataclasses.asdict(snap)
+                    resp_skill["scan"] = self.state.scan_payload()
+                self._send_json(200, resp_skill)
                 return
 
             if path == "/api/snapshots/rollback":

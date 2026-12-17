@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import dataclasses
 import json
+import subprocess
+import sys
 import tomllib
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -52,19 +54,20 @@ def _discover_skills(skills_dir: Path | None) -> list[SkillEntry]:
         return []
     entries: list[SkillEntry] = []
     for item in sorted(skills_dir.iterdir()):
-        if not item.is_dir():
+        if not item.is_dir() or item.name.startswith("."):
             continue
         skill_md = item / "SKILL.md"
+        if not skill_md.is_file():
+            continue
         desc = ""
-        if skill_md.is_file():
-            for raw in skill_md.read_text(encoding="utf-8", errors="replace").splitlines():
-                line = raw.strip()
-                if line and not line.startswith("---") and not line.startswith("#"):
-                    if line.lower().startswith("description:"):
-                        desc = line.split(":", 1)[1].strip()
-                    else:
-                        desc = line
-                    break
+        for raw in skill_md.read_text(encoding="utf-8", errors="replace").splitlines():
+            line = raw.strip()
+            if line and not line.startswith("---") and not line.startswith("#"):
+                if line.lower().startswith("description:"):
+                    desc = line.split(":", 1)[1].strip()
+                else:
+                    desc = line
+                break
         entries.append(SkillEntry(name=item.name, path=str(item), description=desc[:120]))
     return entries
 
@@ -102,17 +105,33 @@ def _parse_mcp_mapping(raw_servers: Any) -> list[MCPServerEntry]:
 
 
 def _parse_config_file(path: Path, config_format: str) -> list[MCPServerEntry]:
+    text = path.read_text(encoding="utf-8")
+    if not text.strip():
+        return []
+
     if config_format == "toml":
-        data = tomllib.loads(path.read_text(encoding="utf-8"))
+        data = tomllib.loads(text)
         return _parse_mcp_mapping(data.get("mcp_servers", {}))
 
-    data = json.loads(path.read_text(encoding="utf-8"))
+    data = json.loads(text)
     if not isinstance(data, dict):
         raise ValueError("Expected top-level JSON object.")
     raw = data.get("mcpServers")
     if raw is None:
         raw = data.get("servers", {})
     return _parse_mcp_mapping(raw)
+
+
+def _antigravity_config(home: Path, _ws: Path | None) -> Path:
+    cfg_new = home / ".gemini" / "config" / "mcp_config.json"
+    cfg_legacy = home / ".gemini" / "settings.json"
+    if cfg_new.is_file():
+        has_content = bool(cfg_new.read_text(encoding="utf-8", errors="replace").strip())
+        if has_content or not cfg_legacy.is_file():
+            return cfg_new
+    if cfg_legacy.is_file():
+        return cfg_legacy
+    return cfg_new
 
 
 def _antigravity_rules(home: Path, _ws: Path | None) -> list[tuple[str, Path]]:
@@ -165,7 +184,7 @@ ADAPTER_SPECS: tuple[AgentAdapterSpec, ...] = (
         id="antigravity",
         display_name="Antigravity",
         config_format="json",
-        resolve_config=lambda home, _ws: home / ".gemini" / "settings.json",
+        resolve_config=_antigravity_config,
         resolve_rules=_antigravity_rules,
         resolve_skills_dir=lambda home: home / ".gemini" / "config" / "skills",
     ),
@@ -233,6 +252,64 @@ def discover_agent(
     )
 
 
+_WSL_CACHE: dict[str, tuple[str, Path] | None] = {}
+
+
+def _find_claude_in_home_root(home_root: Path) -> Path | None:
+    try:
+        if not home_root.is_dir():
+            return None
+        for user_dir in sorted(home_root.iterdir()):
+            if not user_dir.is_dir():
+                continue
+            claude_json = user_dir / ".claude.json"
+            claude_md = user_dir / ".claude" / "CLAUDE.md"
+            if claude_json.is_file() or claude_md.is_file():
+                return user_dir
+    except OSError:
+        return None
+    return None
+
+
+def discover_wsl_claude_home(
+    distro_roots: Sequence[Path] | None = None,
+) -> tuple[str, Path] | None:
+    """Locate a Claude Code home inside WSL on Windows (or synthetic test roots)."""
+    if distro_roots is not None:
+        for root in distro_roots:
+            root_path = Path(root)
+            found = _find_claude_in_home_root(root_path / "home")
+            if found is not None:
+                return root_path.name, found
+        return None
+
+    if sys.platform != "win32":
+        return None
+    if "result" in _WSL_CACHE:
+        return _WSL_CACHE["result"]
+
+    result: tuple[str, Path] | None = None
+    try:
+        proc = subprocess.run(
+            ["wsl.exe", "-l", "-q"],
+            capture_output=True,
+            timeout=2.0,
+            check=False,
+        )
+        raw_out = proc.stdout.decode("utf-16-le", errors="replace").replace("\x00", "")
+        distros = [line.strip() for line in raw_out.splitlines() if line.strip()]
+        for distro in distros:
+            found = _find_claude_in_home_root(Path(f"\\\\wsl.localhost\\{distro}\\home"))
+            if found is not None:
+                result = (distro, found)
+                break
+    except (OSError, subprocess.SubprocessError):
+        result = None
+
+    _WSL_CACHE["result"] = result
+    return result
+
+
 def discover_all(
     home_dir: str | Path | None = None,
     workspace_dir: str | Path | None = None,
@@ -240,8 +317,23 @@ def discover_all(
 ) -> ScanReport:
     """Discover all supported AI coding agents and return a ``ScanReport``."""
     resolved_home = Path(home_dir).resolve() if home_dir is not None else Path.home().resolve()
+    use_wsl_fallback = not demo_mode and resolved_home == Path.home().resolve()
     resolved_ws = Path(workspace_dir).resolve() if workspace_dir is not None else None
     agents = [discover_agent(spec, resolved_home, resolved_ws) for spec in ADAPTER_SPECS]
+
+    if use_wsl_fallback:
+        for idx, spec in enumerate(ADAPTER_SPECS):
+            if spec.id == "claude-code" and not agents[idx].installed:
+                wsl_match = discover_wsl_claude_home()
+                if wsl_match is not None:
+                    distro, wsl_home = wsl_match
+                    wsl_agent = discover_agent(spec, wsl_home, resolved_ws)
+                    agents[idx] = dataclasses.replace(
+                        wsl_agent,
+                        display_name=f"Claude Code (WSL: {distro})",
+                    )
+                break
+
     return ScanReport(
         home_dir=str(resolved_home),
         workspace_dir=str(resolved_ws) if resolved_ws is not None else None,
